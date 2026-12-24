@@ -1,0 +1,257 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated student profile with target exam and preferred language.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "targetExam": {
+          "type": "string",
+          "enum": ["JEE", "NEET", "BOTH"]
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["en", "hi", "ta"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "targetExam", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "TestAttempt": {
+      "title": "TestAttempt",
+      "description": "Completed or auto-terminated mock test submission with scoring and proctoring summary (no PII email/phone).",
+      "type": "object",
+      "properties": {
+        "attemptId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "candidateName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "testId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "testTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "examType": {
+          "type": "string",
+          "enum": ["JEE_MAIN", "JEE_ADV", "NEET_UG"]
+        },
+        "language": {
+          "type": "string",
+          "enum": ["en", "hi", "ta"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["completed", "auto_terminated"]
+        },
+        "score": {
+          "type": "number"
+        },
+        "maxScore": {
+          "type": "number"
+        },
+        "correctCount": {
+          "type": "number"
+        },
+        "incorrectCount": {
+          "type": "number"
+        },
+        "unattemptedCount": {
+          "type": "number"
+        },
+        "accuracy": {
+          "type": "number"
+        },
+        "timeTakenSec": {
+          "type": "number"
+        },
+        "totalDurationSec": {
+          "type": "number"
+        },
+        "integrityScore": {
+          "type": "number"
+        },
+        "riskLevel": {
+          "type": "string",
+          "enum": ["low", "moderate", "high"]
+        },
+        "violationCount": {
+          "type": "number"
+        },
+        "reviewStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "flagged", "invalidated"]
+        },
+        "reviewerNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "answers": {
+          "type": "object"
+        },
+        "timings": {
+          "type": "object"
+        },
+        "violationSummary": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "attemptId",
+        "userId",
+        "candidateName",
+        "testId",
+        "testTitle",
+        "examType",
+        "language",
+        "status",
+        "score",
+        "maxScore",
+        "correctCount",
+        "incorrectCount",
+        "unattemptedCount",
+        "accuracy",
+        "timeTakenSec",
+        "totalDurationSec",
+        "integrityScore",
+        "riskLevel",
+        "violationCount",
+        "reviewStatus",
+        "reviewerNote",
+        "answers",
+        "timings",
+        "violationSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProctorEvent": {
+      "title": "ProctorEvent",
+      "description": "Immutable chronological anti-cheat event tied to a parent TestAttempt.",
+      "type": "object",
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "attemptId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "FULLSCREEN_EXIT",
+            "TAB_SWITCH",
+            "WINDOW_BLUR",
+            "COPY_ATTEMPT",
+            "CONTEXT_MENU",
+            "SHORTCUT_BLOCKED",
+            "CAMERA_LOST",
+            "IDLE_ANOMALY",
+            "AUTO_TERMINATED"
+          ]
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "critical"]
+        },
+        "questionNumber": {
+          "type": "number"
+        },
+        "elapsedSec": {
+          "type": "number"
+        },
+        "durationAwaySec": {
+          "type": "number"
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "eventId",
+        "attemptId",
+        "userId",
+        "type",
+        "severity",
+        "questionNumber",
+        "elapsedSec",
+        "durationAwaySec",
+        "detail",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user preferences and profile data isolated strictly to the owning user or admin."
+    },
+    "/attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/TestAttempt" },
+      "description": "Submitted mock test results and proctoring integrity summaries."
+    },
+    "/attempts/{attemptId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/ProctorEvent" },
+      "description": "Immutable chronological anti-cheating events for a specific test attempt."
+    }
+  }
+}

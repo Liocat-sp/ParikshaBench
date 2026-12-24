@@ -1,0 +1,6 @@
+{
+  "name": "ParikshaBench",
+  "description": "Computer-based mock test portal for IIT-JEE and NEET aspirants featuring LaTeX math, expression-based SVG diagram generation, multilingual exams, strict proctoring monitoring, and detailed analytics.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

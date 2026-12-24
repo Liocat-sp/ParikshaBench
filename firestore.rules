@@ -1,0 +1,203 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened global primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'Liocatsp@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Entity validation blueprints
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'targetExam', 'preferredLanguage', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'targetExam', 'preferredLanguage', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.targetExam in ['JEE', 'NEET', 'BOTH'] &&
+        data.preferredLanguage in ['en', 'hi', 'ta'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttempt(data) {
+      return data.keys().hasAll([
+          'attemptId', 'userId', 'candidateName', 'testId', 'testTitle',
+          'examType', 'language', 'status', 'score', 'maxScore',
+          'correctCount', 'incorrectCount', 'unattemptedCount', 'accuracy',
+          'timeTakenSec', 'totalDurationSec', 'integrityScore', 'riskLevel',
+          'violationCount', 'reviewStatus', 'reviewerNote',
+          'answers', 'timings', 'violationSummary', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'attemptId', 'userId', 'candidateName', 'testId', 'testTitle',
+          'examType', 'language', 'status', 'score', 'maxScore',
+          'correctCount', 'incorrectCount', 'unattemptedCount', 'accuracy',
+          'timeTakenSec', 'totalDurationSec', 'integrityScore', 'riskLevel',
+          'violationCount', 'reviewStatus', 'reviewerNote',
+          'answers', 'timings', 'violationSummary', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.attemptId) &&
+        isValidId(data.userId) &&
+        data.candidateName is string && data.candidateName.size() >= 1 && data.candidateName.size() <= 120 &&
+        isValidId(data.testId) &&
+        data.testTitle is string && data.testTitle.size() >= 1 && data.testTitle.size() <= 160 &&
+        data.examType in ['JEE_MAIN', 'JEE_ADV', 'NEET_UG'] &&
+        data.language in ['en', 'hi', 'ta'] &&
+        data.status in ['completed', 'auto_terminated'] &&
+        data.score is number && data.score >= -1000 && data.score <= 2000 &&
+        data.maxScore is number && data.maxScore >= 1 && data.maxScore <= 2000 &&
+        data.correctCount is number && data.correctCount >= 0 && data.correctCount <= 300 &&
+        data.incorrectCount is number && data.incorrectCount >= 0 && data.incorrectCount <= 300 &&
+        data.unattemptedCount is number && data.unattemptedCount >= 0 && data.unattemptedCount <= 300 &&
+        data.accuracy is number && data.accuracy >= 0 && data.accuracy <= 100 &&
+        data.timeTakenSec is number && data.timeTakenSec >= 0 && data.timeTakenSec <= 86400 &&
+        data.totalDurationSec is number && data.totalDurationSec >= 60 && data.totalDurationSec <= 86400 &&
+        data.integrityScore is number && data.integrityScore >= 0 && data.integrityScore <= 100 &&
+        data.riskLevel in ['low', 'moderate', 'high'] &&
+        data.violationCount is number && data.violationCount >= 0 && data.violationCount <= 500 &&
+        data.reviewStatus in ['pending', 'approved', 'flagged', 'invalidated'] &&
+        data.reviewerNote is string && data.reviewerNote.size() <= 500 &&
+        data.answers is map && data.answers.size() <= 250 &&
+        data.timings is map && data.timings.size() <= 250 &&
+        data.violationSummary is map && data.violationSummary.size() <= 20 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProctorEvent(data) {
+      return data.keys().hasAll([
+          'eventId', 'attemptId', 'userId', 'type', 'severity',
+          'questionNumber', 'elapsedSec', 'durationAwaySec', 'detail', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'eventId', 'attemptId', 'userId', 'type', 'severity',
+          'questionNumber', 'elapsedSec', 'durationAwaySec', 'detail', 'createdAt'
+        ]) &&
+        isValidId(data.eventId) &&
+        isValidId(data.attemptId) &&
+        isValidId(data.userId) &&
+        data.type in [
+          'FULLSCREEN_EXIT',
+          'TAB_SWITCH',
+          'WINDOW_BLUR',
+          'COPY_ATTEMPT',
+          'CONTEXT_MENU',
+          'SHORTCUT_BLOCKED',
+          'CAMERA_LOST',
+          'IDLE_ANOMALY',
+          'AUTO_TERMINATED'
+        ] &&
+        data.severity in ['low', 'medium', 'high', 'critical'] &&
+        data.questionNumber is number && data.questionNumber >= 0 && data.questionNumber <= 300 &&
+        data.elapsedSec is number && data.elapsedSec >= 0 && data.elapsedSec <= 86400 &&
+        data.durationAwaySec is number && data.durationAwaySec >= 0 && data.durationAwaySec <= 86400 &&
+        data.detail is string && data.detail.size() <= 240 &&
+        data.createdAt is timestamp;
+    }
+
+    // Read-only admin directory
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+
+    // Private user profiles (PII strictly isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isVerified() &&
+        request.auth.uid == userId &&
+        isValidUser(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isVerified() &&
+        isValidUser(incoming()) &&
+        request.auth.uid == userId &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'targetExam', 'preferredLanguage', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Test attempts (no email/phone PII)
+    match /attempts/{attemptId} {
+      allow get: if isValidId(attemptId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(attemptId) &&
+        isVerified() &&
+        isValidAttempt(incoming()) &&
+        incoming().attemptId == attemptId &&
+        incoming().userId == request.auth.uid &&
+        incoming().reviewStatus == 'pending' &&
+        incoming().reviewerNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(attemptId) &&
+        isVerified() &&
+        isValidAttempt(incoming()) &&
+        isAdmin() &&
+        incoming().attemptId == existing().attemptId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'reviewStatus', 'reviewerNote', 'updatedAt'
+        ]);
+      allow delete: if isValidId(attemptId) && isAdmin();
+
+      // Master-gated immutable proctoring events subcollection
+      match /events/{eventId} {
+        allow get: if isValidId(attemptId) && isValidId(eventId) &&
+          isSignedIn() && (
+            get(/databases/$(database)/documents/attempts/$(attemptId)).data.userId == request.auth.uid ||
+            isAdmin()
+          );
+        allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+        allow create: if isValidId(attemptId) && isValidId(eventId) &&
+          isVerified() &&
+          isValidProctorEvent(incoming()) &&
+          incoming().eventId == eventId &&
+          incoming().attemptId == attemptId &&
+          incoming().userId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/attempts/$(attemptId)) &&
+          get(/databases/$(database)/documents/attempts/$(attemptId)).data.userId == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+  }
+}
