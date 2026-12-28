@@ -238,6 +238,102 @@
         "detail",
         "createdAt"
       ]
+    },
+    "CustomQuestion": {
+      "title": "CustomQuestion",
+      "description": "Author-created multilingual question with optional expression-based vector diagram spec stored as a native map.",
+      "type": "object",
+      "properties": {
+        "questionId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "testId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subject": {
+          "type": "string",
+          "enum": ["Physics", "Chemistry", "Mathematics", "Botany", "Zoology"]
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["Easy", "Medium", "Hard"]
+        },
+        "type": {
+          "type": "string",
+          "enum": ["MCQ", "NUMERICAL"]
+        },
+        "positiveMarks": {
+          "type": "number"
+        },
+        "negativeMarks": {
+          "type": "number"
+        },
+        "text": {
+          "type": "object"
+        },
+        "options": {
+          "type": "array"
+        },
+        "correctAnswer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "numericTolerance": {
+          "type": "number"
+        },
+        "solution": {
+          "type": "object"
+        },
+        "hasDiagram": {
+          "type": "boolean"
+        },
+        "diagram": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "questionId",
+        "userId",
+        "testId",
+        "subject",
+        "topic",
+        "difficulty",
+        "type",
+        "positiveMarks",
+        "negativeMarks",
+        "text",
+        "options",
+        "correctAnswer",
+        "numericTolerance",
+        "solution",
+        "hasDiagram",
+        "diagram",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -252,6 +348,10 @@
     "/attempts/{attemptId}/events/{eventId}": {
       "schema": { "$ref": "#/entities/ProctorEvent" },
       "description": "Immutable chronological anti-cheating events for a specific test attempt."
+    },
+    "/custom_questions/{questionId}": {
+      "schema": { "$ref": "#/entities/CustomQuestion" },
+      "description": "Author-created multilingual mock test questions with optional native vector diagram specs."
     }
   }
 }

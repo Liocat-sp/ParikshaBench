@@ -17,15 +17,29 @@ import {
 } from './utils/attemptStorage';
 import { calculateTestResult } from './utils/examEngine';
 import { classifyRiskLevel, computeIntegrityScore, summarizeViolations } from './utils/proctoring';
+import {
+  draftToQuestion,
+  mergeCustomQuestionsIntoTests,
+  type CustomQuestionRecord,
+  type QuestionDraft,
+} from './utils/questionBuilder';
+import {
+  deleteCustomQuestionFromCloud,
+  fetchCloudCustomQuestions,
+  loadLocalCustomQuestions,
+  persistCustomQuestionToCloud,
+  saveLocalCustomQuestion,
+} from './utils/questionStorage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExamEngineView } from './components/ExamEngineView';
 import { GraphicsLabView } from './components/GraphicsLabView';
 import { InstructionsView } from './components/InstructionsView';
 import { ProctoringDashboard } from './components/ProctoringDashboard';
+import { QuestionBuilderView } from './components/QuestionBuilderView';
 import { ResultAnalyticsView } from './components/ResultAnalyticsView';
 import { TestCatalogView } from './components/TestCatalogView';
 
-type AppRoute = 'catalog' | 'instructions' | 'exam' | 'results' | 'proctoring' | 'lab';
+type AppRoute = 'catalog' | 'builder' | 'instructions' | 'exam' | 'results' | 'proctoring' | 'lab';
 
 function AppShell() {
   const [route, setRoute] = useState<AppRoute>('catalog');
@@ -43,6 +57,9 @@ function AppShell() {
 
   const [personalAttempts, setPersonalAttempts] = useState<AttemptRecord[]>(() =>
     loadLocalAttempts(),
+  );
+  const [customQuestions, setCustomQuestions] = useState<CustomQuestionRecord[]>(() =>
+    loadLocalCustomQuestions(),
   );
   const [cohortAttempts, setCohortAttempts] = useState<AttemptRecord[]>(SEED_COHORT_ATTEMPTS);
 
@@ -82,6 +99,17 @@ function AppShell() {
               );
             });
           }
+          const cloudQuestions = await fetchCloudCustomQuestions(userIsAdmin);
+          if (cloudQuestions.length > 0) {
+            setCustomQuestions((prev) => {
+              const map = new Map<string, CustomQuestionRecord>();
+              prev.forEach((q) => map.set(q.questionId, q));
+              cloudQuestions.forEach((q) => map.set(q.questionId, q));
+              return Array.from(map.values()).sort((a, b) =>
+                b.updatedAtIso.localeCompare(a.updatedAtIso),
+              );
+            });
+          }
         } catch {
           // Structured error logged in helper; keep UI usable with local cache
         }
@@ -89,6 +117,11 @@ function AppShell() {
     });
     return unsub;
   }, []);
+
+  const mergedTests = useMemo(
+    () => mergeCustomQuestionsIntoTests(MOCK_TESTS, customQuestions),
+    [customQuestions],
+  );
 
   // Combined attempts shown in the Proctoring Dashboard
   const allProctoringAttempts = useMemo(() => {
@@ -242,10 +275,49 @@ function AppShell() {
     return personalAttempts[0] ?? null;
   }, [activeAttemptId, personalAttempts]);
 
+  const handleSaveCustomQuestion = async (draft: QuestionDraft, editingId?: string) => {
+    const isUpdate = Boolean(editingId);
+    const questionId =
+      editingId ?? `cq_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const nowIso = new Date().toISOString();
+    const existing = customQuestions.find((q) => q.questionId === questionId);
+    const question = draftToQuestion(draft, 1, questionId);
+
+    const record: CustomQuestionRecord = {
+      questionId,
+      userId: authUser?.uid ?? 'guest_local',
+      testId: draft.testId,
+      question,
+      createdAtIso: existing?.createdAtIso ?? nowIso,
+      updatedAtIso: nowIso,
+      source: authUser?.emailVerified ? 'cloud' : 'local',
+    };
+
+    saveLocalCustomQuestion(record);
+    setCustomQuestions((prev) => [record, ...prev.filter((r) => r.questionId !== questionId)]);
+
+    if (authUser?.emailVerified) {
+      try {
+        await persistCustomQuestionToCloud(record, isUpdate);
+      } catch {
+        // Error logged in helper; local copy remains saved
+      }
+    }
+  };
+
+  const handleDeleteCustomQuestion = async (questionId: string) => {
+    setCustomQuestions((prev) => prev.filter((r) => r.questionId !== questionId));
+    try {
+      await deleteCustomQuestionFromCloud(questionId);
+    } catch {
+      // Error logged in helper
+    }
+  };
+
   const activeResultTest = useMemo(() => {
     if (!activeAttempt) return null;
-    return MOCK_TESTS.find((t) => t.id === activeAttempt.testId) ?? MOCK_TESTS[0];
-  }, [activeAttempt]);
+    return mergedTests.find((t) => t.id === activeAttempt.testId) ?? mergedTests[0];
+  }, [activeAttempt, mergedTests]);
 
   // Full-screen Exam Engine hides standard portal top bar
   if (route === 'exam' && selectedTest && examConfig) {
@@ -263,6 +335,7 @@ function AppShell() {
 
   const navItems: { id: AppRoute; label: string }[] = [
     { id: 'catalog', label: 'Mock Tests' },
+    { id: 'builder', label: 'Create' },
     { id: 'results', label: 'Results' },
     { id: 'proctoring', label: 'Proctoring' },
     { id: 'lab', label: 'Graphics Lab' },
@@ -388,7 +461,7 @@ function AppShell() {
       <main className="flex-1">
         {route === 'catalog' && (
           <TestCatalogView
-            tests={MOCK_TESTS}
+            tests={mergedTests}
             attempts={personalAttempts}
             onSelectTest={handleSelectTest}
             onOpenResults={() => setRoute('results')}
@@ -402,6 +475,16 @@ function AppShell() {
                   }
                 : null
             }
+          />
+        )}
+
+        {route === 'builder' && (
+          <QuestionBuilderView
+            baseTests={MOCK_TESTS}
+            customQuestions={customQuestions}
+            signedIn={Boolean(authUser?.emailVerified)}
+            onSaveQuestion={handleSaveCustomQuestion}
+            onDeleteQuestion={handleDeleteCustomQuestion}
           />
         )}
 

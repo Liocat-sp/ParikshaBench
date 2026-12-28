@@ -199,5 +199,78 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     }
+
+    // Author-created multilingual question bank
+    function isValidLocalizedMap(m) {
+      return m is map &&
+        m.keys().hasAll(['en', 'hi', 'ta']) &&
+        m.keys().hasOnly(['en', 'hi', 'ta']) &&
+        m.en is string && m.en.size() >= 1 && m.en.size() <= 1500 &&
+        m.hi is string && m.hi.size() <= 1500 &&
+        m.ta is string && m.ta.size() <= 1500;
+    }
+
+    function isValidCustomQuestion(data) {
+      return data.keys().hasAll([
+          'questionId', 'userId', 'testId', 'subject', 'topic', 'difficulty', 'type',
+          'positiveMarks', 'negativeMarks', 'text', 'options', 'correctAnswer',
+          'numericTolerance', 'solution', 'hasDiagram', 'diagram', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'questionId', 'userId', 'testId', 'subject', 'topic', 'difficulty', 'type',
+          'positiveMarks', 'negativeMarks', 'text', 'options', 'correctAnswer',
+          'numericTolerance', 'solution', 'hasDiagram', 'diagram', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.questionId) &&
+        isValidId(data.userId) &&
+        isValidId(data.testId) &&
+        data.subject in ['Physics', 'Chemistry', 'Mathematics', 'Botany', 'Zoology'] &&
+        data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 80 &&
+        data.difficulty in ['Easy', 'Medium', 'Hard'] &&
+        data.type in ['MCQ', 'NUMERICAL'] &&
+        data.positiveMarks is number && data.positiveMarks >= 1 && data.positiveMarks <= 20 &&
+        data.negativeMarks is number && data.negativeMarks >= 0 && data.negativeMarks <= 10 &&
+        isValidLocalizedMap(data.text) &&
+        data.options is list && data.options.size() <= 4 &&
+        (
+          (data.type == 'MCQ' && data.options.size() == 4 && data.options[0] is map) ||
+          (data.type == 'NUMERICAL' && data.options.size() == 0)
+        ) &&
+        data.correctAnswer is string && data.correctAnswer.size() >= 1 && data.correctAnswer.size() <= 40 &&
+        data.numericTolerance is number && data.numericTolerance >= 0 && data.numericTolerance <= 100 &&
+        isValidLocalizedMap(data.solution) &&
+        data.hasDiagram is bool &&
+        data.diagram is map && data.diagram.size() <= 16 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /custom_questions/{questionId} {
+      allow get: if isValidId(questionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(questionId) &&
+        isVerified() &&
+        isValidCustomQuestion(incoming()) &&
+        incoming().questionId == questionId &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(questionId) &&
+        isVerified() &&
+        isValidCustomQuestion(incoming()) &&
+        (existing().userId == request.auth.uid || isAdmin()) &&
+        incoming().questionId == existing().questionId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'testId', 'subject', 'topic', 'difficulty', 'type', 'positiveMarks',
+          'negativeMarks', 'text', 'options', 'correctAnswer', 'numericTolerance',
+          'solution', 'hasDiagram', 'diagram', 'updatedAt'
+        ]);
+      allow delete: if isValidId(questionId) &&
+        isVerified() &&
+        (existing().userId == request.auth.uid || isAdmin());
+    }
   }
 }
