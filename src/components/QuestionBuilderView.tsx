@@ -9,6 +9,7 @@ import {
   Copy,
   Download,
   Eye,
+  Languages,
   Pencil,
   PenLine,
   Plus,
@@ -17,11 +18,20 @@ import {
 } from 'lucide-react';
 import type {
   Difficulty,
-  Language,
   MockTest,
   QuestionType,
   SubjectName,
 } from '../types/exam';
+import {
+  ALL_LANGUAGES,
+  DEFAULT_SELECTED_LANGUAGES,
+  SUPPORTED_LANGUAGE_CODES,
+  detectLanguagesFromMap,
+  getLanguageMeta,
+  pickLanguages,
+  toggleSelectedLanguage,
+  type SupportedLanguageCode,
+} from '../utils/languages';
 import {
   CUSTOM_PRACTICE_TEST_ID,
   copyEnglishToLanguage,
@@ -38,6 +48,7 @@ import { DiagramBuilder } from './DiagramBuilder';
 import { DiagramRenderer } from './DiagramRenderer';
 import { DynamicQuestionEditor } from './DynamicQuestionEditor';
 import { MathText } from './MathText';
+import { ScrollableLanguageTabs } from './ScrollableLanguageTabs';
 
 interface QuestionBuilderViewProps {
   baseTests: MockTest[];
@@ -49,11 +60,6 @@ interface QuestionBuilderViewProps {
 
 const SUBJECTS: SubjectName[] = ['Physics', 'Chemistry', 'Mathematics', 'Botany', 'Zoology'];
 const DIFFICULTIES: Difficulty[] = ['Easy', 'Medium', 'Hard'];
-const LANG_TABS: { key: Language; label: string; short: string; placeholder: string }[] = [
-  { key: 'en', label: 'English', short: 'EN', placeholder: 'Type question text. Wrap math in $...$, e.g. $F = ma$' },
-  { key: 'hi', label: 'हिन्दी (optional)', short: 'HI', placeholder: 'वैकल्पिक — खाली छोड़ने पर अंग्रेज़ी दिखेगी' },
-  { key: 'ta', label: 'தமிழ் (optional)', short: 'TA', placeholder: 'விருப்பம் — காலியாக விட்டால் ஆங்கிலம் காட்டப்படும்' },
-];
 
 const QUICK_MATH: { label: string; snippet: string }[] = [
   { label: 'x²', snippet: '$x^2$' },
@@ -81,9 +87,11 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
 }) => {
   const [draft, setDraft] = useState<QuestionDraft>(() => createEmptyDraft(baseTests[0]?.id ?? 'jee-main-mock-01'));
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
-  const [activeLang, setActiveLang] = useState<Language>('en');
+  const [selectedLanguages, setSelectedLanguages] = useState<SupportedLanguageCode[]>(DEFAULT_SELECTED_LANGUAGES);
+  const [langPickerOpen, setLangPickerOpen] = useState(false);
+  const [activeLang, setActiveLang] = useState<SupportedLanguageCode>('en');
   const [sideBySide, setSideBySide] = useState(false);
-  const [previewLang, setPreviewLang] = useState<Language>('en');
+  const [previewLang, setPreviewLang] = useState<SupportedLanguageCode>('en');
   const [formErrors, setFormErrors] = useState<string[]>([]);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -94,7 +102,7 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
   const [jsonScope, setJsonScope] = useState<'question' | 'record'>('question');
   const [jsonExpanded, setJsonExpanded] = useState(true);
   const [jsonCopied, setJsonCopied] = useState(false);
-  const stemRefs = useRef<Partial<Record<Language, HTMLTextAreaElement | null>>>({});
+  const stemRefs = useRef<Partial<Record<string, HTMLTextAreaElement | null>>>({});
   const optRefs = useRef<Partial<Record<'A' | 'B' | 'C' | 'D', HTMLInputElement | null>>>({});
 
   const targetTestOptions = useMemo(
@@ -111,15 +119,29 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
   );
 
   const jsonBody = useMemo(() => {
+    const projectedQuestion = {
+      ...previewQuestion,
+      text: pickLanguages(previewQuestion.text, selectedLanguages),
+      ...(previewQuestion.options
+        ? {
+            options: previewQuestion.options.map((opt) => ({
+              id: opt.id,
+              text: pickLanguages(opt.text, selectedLanguages),
+            })),
+          }
+        : {}),
+      solution: pickLanguages(previewQuestion.solution, selectedLanguages),
+    };
     const payload =
       jsonScope === 'question'
-        ? previewQuestion
+        ? projectedQuestion
         : {
             testId: draft.testId,
-            question: previewQuestion,
+            languages: selectedLanguages,
+            question: projectedQuestion,
           };
     return JSON.stringify(payload, null, 2);
-  }, [jsonScope, previewQuestion, draft.testId]);
+  }, [jsonScope, previewQuestion, draft.testId, selectedLanguages]);
 
   const handleCopyJson = async () => {
     try {
@@ -154,9 +176,22 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
     window.setTimeout(() => setFeedback(null), 3200);
   };
 
-  const insertMath = (snippet: string, lang: Language = activeLang) => {
+  const handleToggleLanguage = (code: SupportedLanguageCode) => {
+    const next = toggleSelectedLanguage(selectedLanguages, code);
+    setSelectedLanguages(next);
+    if (!next.includes(activeLang)) setActiveLang('en');
+    if (!next.includes(previewLang)) setPreviewLang('en');
+  };
+
+  const applyLanguagePreset = (codes: SupportedLanguageCode[]) => {
+    setSelectedLanguages(codes);
+    if (!codes.includes(activeLang)) setActiveLang('en');
+    if (!codes.includes(previewLang)) setPreviewLang('en');
+  };
+
+  const insertMath = (snippet: string, lang: SupportedLanguageCode = activeLang) => {
     const el = stemRefs.current[lang];
-    const current = draft.text[lang];
+    const current = draft.text[lang] ?? '';
     if (el && typeof el.selectionStart === 'number') {
       const start = el.selectionStart;
       const end = el.selectionEnd;
@@ -192,7 +227,8 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
     }
   };
 
-  const handleCopyFromEnglish = (target: Exclude<Language, 'en'>) => {
+  const handleCopyFromEnglish = (target: SupportedLanguageCode) => {
+    const meta = getLanguageMeta(target);
     setDraft((prev) => ({
       ...prev,
       text: copyEnglishToLanguage(prev.text, target),
@@ -202,13 +238,14 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
         text: copyEnglishToLanguage(opt.text, target),
       })) as QuestionDraft['options'],
     }));
-    showToast(`Copied English text to ${target === 'hi' ? 'Hindi' : 'Tamil'} — keep formulas and translate the words.`);
+    showToast(`Copied English text to ${meta.name} — keep formulas and translate the words.`);
   };
 
   const handleReset = () => {
     setEditingId(undefined);
     setDraft(createEmptyDraft(draft.testId));
     setActiveLang('en');
+    setPreviewLang('en');
     setFormErrors([]);
     setDiagramBuilderKey((k) => k + 1);
   };
@@ -216,7 +253,9 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
   const handleEdit = (rec: CustomQuestionRecord) => {
     setEditingId(rec.questionId);
     setDraft(questionToDraft(rec.question, rec.testId));
+    setSelectedLanguages(detectLanguagesFromMap(rec.question.text));
     setActiveLang('en');
+    setPreviewLang('en');
     setFormErrors([]);
     setDiagramBuilderKey((k) => k + 1);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -227,7 +266,9 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
     delete cloned.id;
     setEditingId(undefined);
     setDraft(cloned);
+    setSelectedLanguages(detectLanguagesFromMap(rec.question.text));
     setActiveLang('en');
+    setPreviewLang('en');
     setFormErrors([]);
     setDiagramBuilderKey((k) => k + 1);
     showToast('Loaded a copy into the editor — adjust and save as a new question.');
@@ -268,7 +309,7 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const updateOptionText = (optId: 'A' | 'B' | 'C' | 'D', lang: Language, val: string) => {
+  const updateOptionText = (optId: 'A' | 'B' | 'C' | 'D', lang: SupportedLanguageCode, val: string) => {
     setDraft((prev) => ({
       ...prev,
       options: prev.options.map((opt) =>
@@ -280,8 +321,19 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
   const getTestName = (testId: string) =>
     targetTestOptions.find((t) => t.id === testId)?.label ?? testId;
 
-  const previewResolvedText = resolveLocalizedText(previewQuestion.text)[previewLang];
-  const previewResolvedSol = resolveLocalizedText(previewQuestion.solution)[previewLang];
+  const filledTextMap = useMemo(() => {
+    const map: Record<string, boolean> = {};
+    for (const code of selectedLanguages) {
+      map[code] = Boolean((draft.text[code] ?? '').trim());
+    }
+    return map;
+  }, [draft.text, selectedLanguages]);
+
+  const activeLangMeta = getLanguageMeta(activeLang);
+  const resolvedPreviewTextMap = resolveLocalizedText(previewQuestion.text);
+  const resolvedPreviewSolMap = resolveLocalizedText(previewQuestion.solution);
+  const previewResolvedText = resolvedPreviewTextMap[previewLang] || resolvedPreviewTextMap.en;
+  const previewResolvedSol = resolvedPreviewSolMap[previewLang] || resolvedPreviewSolMap.en;
 
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9 space-y-6">
@@ -295,7 +347,7 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
             {editingId ? 'Edit Question' : 'Create Question'}
           </h1>
           <p className="text-sm text-[#526075] max-w-[66ch]">
-            Write your question in English first — Hindi and Tamil are optional and fall back to English automatically. Attach crisp vector diagrams using simple forms with no image files.
+            Write your question in English first — pick any of 12 Indian exam languages; blank translations fall back to English automatically. Attach crisp vector diagrams using simple forms with no image files.
           </p>
         </div>
         <div className="text-xs text-[#526075] font-mono tabular-nums shrink-0">
@@ -435,60 +487,126 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
 
           {/* Multilingual Question, Options & Solution */}
           <section className="bg-white border border-[#DFE3EA] rounded-2xl p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h2 className="font-display text-base font-bold text-[#142033]">
-                2. Question &amp; Options
-              </h2>
-              <div className="flex flex-wrap items-center gap-2">
-                {!sideBySide && (
-                  <div
-                    className="inline-flex items-center gap-1 p-1 bg-[#EEF1F5] rounded-lg"
-                    role="tablist"
-                    aria-label="Edit language"
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-base font-bold text-[#142033]">
+                  2. Question &amp; Options
+                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setLangPickerOpen((v) => !v)}
+                    aria-expanded={langPickerOpen}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border whitespace-nowrap cursor-pointer ${
+                      langPickerOpen
+                        ? 'bg-[#0F172A] border-[#0F172A] text-white'
+                        : 'bg-white border-[#DFE3EA] text-[#142033] hover:bg-[#F1F5F9]'
+                    }`}
                   >
-                    {LANG_TABS.map((lt) => {
-                      const hasContent =
-                        lt.key === 'en'
-                          ? Boolean(draft.text.en.trim())
-                          : Boolean(draft.text[lt.key].trim());
+                    <Languages className="w-3.5 h-3.5" />
+                    <span>Languages ({selectedLanguages.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSideBySide((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border whitespace-nowrap cursor-pointer ${
+                      sideBySide
+                        ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]'
+                        : 'bg-white border-[#DFE3EA] text-[#526075] hover:text-[#142033]'
+                    }`}
+                  >
+                    <Columns3 className="w-3.5 h-3.5" />
+                    {sideBySide ? 'Single view' : 'Side-by-side'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Language Selector Panel */}
+              {langPickerOpen && (
+                <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#334155]">
+                      Select question languages (English stays required)
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => applyLanguagePreset(['en'])}
+                        className="font-semibold text-[#526075] hover:text-[#1D4ED8] cursor-pointer"
+                      >
+                        English only
+                      </button>
+                      <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
+                      <button
+                        type="button"
+                        onClick={() => applyLanguagePreset(DEFAULT_SELECTED_LANGUAGES)}
+                        className="font-semibold text-[#526075] hover:text-[#1D4ED8] cursor-pointer"
+                      >
+                        EN · HI · TA
+                      </button>
+                      <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
+                      <button
+                        type="button"
+                        onClick={() => applyLanguagePreset(SUPPORTED_LANGUAGE_CODES)}
+                        className="font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+                      >
+                        Select all ({ALL_LANGUAGES.length})
+                      </button>
+                    </div>
+                  </div>
+                  <div
+                    className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2"
+                    role="group"
+                    aria-label="Choose languages for this question"
+                  >
+                    {ALL_LANGUAGES.map((lang) => {
+                      const checked = selectedLanguages.includes(lang.code);
                       return (
-                        <button
-                          key={lt.key}
-                          type="button"
-                          role="tab"
-                          aria-selected={activeLang === lt.key}
-                          onClick={() => setActiveLang(lt.key)}
-                          className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                            activeLang === lt.key
-                              ? 'bg-white text-[#142033] shadow-xs'
-                              : 'text-[#526075] hover:text-[#142033]'
+                        <label
+                          key={lang.code}
+                          className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs transition-colors select-none ${
+                            lang.required ? 'cursor-default' : 'cursor-pointer'
+                          } ${
+                            checked
+                              ? 'bg-[#EFF6FF] border-[#93C5FD] text-[#1E3A8A] font-semibold'
+                              : 'bg-white border-[#E2E8F0] text-[#334155] hover:border-[#CBD5E1]'
                           }`}
                         >
-                          {lt.label}
-                          {lt.key !== 'en' && hasContent ? ' ✓' : ''}
-                        </button>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={lang.required}
+                            onChange={() => handleToggleLanguage(lang.code)}
+                            className="w-3.5 h-3.5 accent-[#1D4ED8]"
+                          />
+                          <span className="truncate">
+                            {lang.nativeLabel}
+                            <span className="ml-1 text-[10px] font-mono opacity-75">
+                              {lang.short}
+                            </span>
+                          </span>
+                        </label>
                       );
                     })}
                   </div>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setSideBySide((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border whitespace-nowrap cursor-pointer ${
-                    sideBySide
-                      ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]'
-                      : 'bg-white border-[#DFE3EA] text-[#526075] hover:text-[#142033]'
-                  }`}
-                >
-                  <Columns3 className="w-3.5 h-3.5" />
-                  {sideBySide ? 'Single view' : 'Side-by-side'}
-                </button>
-              </div>
+                </div>
+              )}
+
+              {/* Dynamic Language Tabs (scrolls left/right when > 3 selected) */}
+              {!sideBySide && (
+                <ScrollableLanguageTabs
+                  languages={selectedLanguages}
+                  activeCode={activeLang}
+                  onSelect={setActiveLang}
+                  filledMap={filledTextMap}
+                  ariaLabel="Edit language"
+                />
+              )}
             </div>
 
             {!sideBySide && activeLang !== 'en' && (
               <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg px-3 py-2 text-xs text-[#526075]">
-                <span>Leave fields blank to display the English version automatically.</span>
+                <span>Leave {activeLangMeta.name} fields blank to display English automatically.</span>
                 <button
                   type="button"
                   onClick={() => handleCopyFromEnglish(activeLang)}
@@ -504,7 +622,10 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-[#334155]">
-                  Question Text {sideBySide ? '(3 Languages)' : `(${LANG_TABS.find((l) => l.key === activeLang)?.label})`}
+                  Question Text{' '}
+                  {sideBySide
+                    ? `(${selectedLanguages.length} ${selectedLanguages.length === 1 ? 'Language' : 'Languages'})`
+                    : `(${activeLangMeta.nativeLabel}${activeLangMeta.required ? '' : ' · optional'})`}
                 </span>
                 {sideBySide ? (
                   <div className="flex flex-wrap items-center gap-1" aria-label="Quick math symbols">
@@ -548,44 +669,66 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
               </div>
 
               {sideBySide ? (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {LANG_TABS.map((lt) => (
-                    <div key={lt.key}>
-                      <label className="block text-[11px] font-semibold text-[#526075] mb-1" htmlFor={`qb-stem-${lt.key}`}>
-                        {lt.label}
-                      </label>
-                      <textarea
-                        id={`qb-stem-${lt.key}`}
-                        ref={(el) => {
-                          stemRefs.current[lt.key] = el;
-                        }}
-                        onFocus={() => setActiveLang(lt.key)}
-                        rows={4}
-                        maxLength={1500}
-                        value={draft.text[lt.key]}
-                        onChange={(e) =>
-                          setDraft((prev) => ({
-                            ...prev,
-                            text: { ...prev.text, [lt.key]: e.target.value },
-                          }))
-                        }
-                        placeholder={lt.placeholder}
-                        className={`${INPUT_BASE} resize-y`}
-                      />
-                    </div>
-                  ))}
+                <div
+                  className={
+                    selectedLanguages.length > 3
+                      ? 'flex overflow-x-auto gap-3 pb-2'
+                      : `grid grid-cols-1 gap-3 ${
+                          selectedLanguages.length === 1
+                            ? ''
+                            : selectedLanguages.length === 2
+                              ? 'sm:grid-cols-2'
+                              : 'sm:grid-cols-3'
+                        }`
+                  }
+                >
+                  {selectedLanguages.map((code) => {
+                    const meta = getLanguageMeta(code);
+                    return (
+                      <div
+                        key={code}
+                        className={selectedLanguages.length > 3 ? 'min-w-[230px] shrink-0' : ''}
+                      >
+                        <label
+                          className="block text-[11px] font-semibold text-[#526075] mb-1"
+                          htmlFor={`qb-stem-${code}`}
+                        >
+                          {meta.nativeLabel} ({meta.short}){meta.required ? '' : ' · optional'}
+                        </label>
+                        <textarea
+                          id={`qb-stem-${code}`}
+                          ref={(el) => {
+                            stemRefs.current[code] = el;
+                          }}
+                          onFocus={() => setActiveLang(code)}
+                          rows={4}
+                          maxLength={1500}
+                          dir={meta.rtl ? 'rtl' : 'ltr'}
+                          value={draft.text[code] ?? ''}
+                          onChange={(e) =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              text: { ...prev.text, [code]: e.target.value },
+                            }))
+                          }
+                          placeholder={meta.placeholder}
+                          className={`${INPUT_BASE} resize-y`}
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <DynamicQuestionEditor
                   id={`qb-stem-${activeLang}`}
-                  value={draft.text[activeLang]}
+                  value={draft.text[activeLang] ?? ''}
                   onChange={(next) =>
                     setDraft((prev) => ({
                       ...prev,
                       text: { ...prev.text, [activeLang]: next },
                     }))
                   }
-                  placeholder={LANG_TABS.find((l) => l.key === activeLang)?.placeholder ?? ''}
+                  placeholder={activeLangMeta.placeholder}
                   maxLength={1500}
                   mode={editorMode}
                   onModeChange={setEditorMode}
@@ -648,23 +791,39 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
                         </button>
 
                         {sideBySide ? (
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 flex-1">
-                            {LANG_TABS.map((lt) => (
-                              <input
-                                key={lt.key}
-                                ref={(el) => {
-                                  if (lt.key === 'en') optRefs.current[opt.id] = el;
-                                }}
-                                onFocus={() => setFocusedOptId(opt.id)}
-                                type="text"
-                                maxLength={500}
-                                value={opt.text[lt.key]}
-                                onChange={(e) => updateOptionText(opt.id, lt.key, e.target.value)}
-                                placeholder={`${opt.id} (${lt.short})`}
-                                aria-label={`Option ${opt.id} in ${lt.label}`}
-                                className={INPUT_BASE}
-                              />
-                            ))}
+                          <div
+                            className={
+                              selectedLanguages.length > 3
+                                ? 'flex overflow-x-auto gap-2 flex-1 pb-1 min-w-0'
+                                : `grid grid-cols-1 gap-2 flex-1 ${
+                                    selectedLanguages.length === 1
+                                      ? ''
+                                      : selectedLanguages.length === 2
+                                        ? 'sm:grid-cols-2'
+                                        : 'sm:grid-cols-3'
+                                  }`
+                            }
+                          >
+                            {selectedLanguages.map((code) => {
+                              const meta = getLanguageMeta(code);
+                              return (
+                                <input
+                                  key={code}
+                                  ref={(el) => {
+                                    if (code === 'en') optRefs.current[opt.id] = el;
+                                  }}
+                                  onFocus={() => setFocusedOptId(opt.id)}
+                                  type="text"
+                                  maxLength={500}
+                                  dir={meta.rtl ? 'rtl' : 'ltr'}
+                                  value={opt.text[code] ?? ''}
+                                  onChange={(e) => updateOptionText(opt.id, code, e.target.value)}
+                                  placeholder={`${opt.id} (${meta.short})`}
+                                  aria-label={`Option ${opt.id} in ${meta.name}`}
+                                  className={`${INPUT_BASE} ${selectedLanguages.length > 3 ? 'min-w-[160px] shrink-0' : ''}`}
+                                />
+                              );
+                            })}
                           </div>
                         ) : (
                           <input
@@ -674,11 +833,10 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
                             onFocus={() => setFocusedOptId(opt.id)}
                             type="text"
                             maxLength={500}
-                            value={opt.text[activeLang]}
+                            dir={activeLangMeta.rtl ? 'rtl' : 'ltr'}
+                            value={opt.text[activeLang] ?? ''}
                             onChange={(e) => updateOptionText(opt.id, activeLang, e.target.value)}
-                            placeholder={`Option ${opt.id} in ${
-                              activeLang === 'en' ? 'English (required)' : activeLang === 'hi' ? 'Hindi (optional)' : 'Tamil (optional)'
-                            }`}
+                            placeholder={`Option ${opt.id} in ${activeLangMeta.name}${activeLangMeta.required ? ' (required)' : ' (optional)'}`}
                             aria-label={`Option ${opt.id}`}
                             className={`${INPUT_BASE} flex-1`}
                           />
@@ -723,35 +881,52 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
               <label className={LABEL_BASE} htmlFor={sideBySide ? 'qb-sol-en' : 'qb-sol'}>
                 {sideBySide
                   ? 'Solution Explanation (optional)'
-                  : `Solution Explanation (optional — ${LANG_TABS.find((l) => l.key === activeLang)?.label})`}
+                  : `Solution Explanation (optional — ${activeLangMeta.nativeLabel})`}
               </label>
               {sideBySide ? (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {LANG_TABS.map((lt) => (
-                    <textarea
-                      key={lt.key}
-                      id={`qb-sol-${lt.key}`}
-                      rows={2}
-                      maxLength={1500}
-                      value={draft.solution[lt.key]}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          solution: { ...prev.solution, [lt.key]: e.target.value },
-                        }))
-                      }
-                      placeholder={`Explanation (${lt.short})`}
-                      aria-label={`Solution Explanation in ${lt.label}`}
-                      className={`${INPUT_BASE} resize-y`}
-                    />
-                  ))}
+                <div
+                  className={
+                    selectedLanguages.length > 3
+                      ? 'flex overflow-x-auto gap-2 pb-1'
+                      : `grid grid-cols-1 gap-2 ${
+                          selectedLanguages.length === 1
+                            ? ''
+                            : selectedLanguages.length === 2
+                              ? 'sm:grid-cols-2'
+                              : 'sm:grid-cols-3'
+                        }`
+                  }
+                >
+                  {selectedLanguages.map((code) => {
+                    const meta = getLanguageMeta(code);
+                    return (
+                      <textarea
+                        key={code}
+                        id={`qb-sol-${code}`}
+                        rows={2}
+                        maxLength={1500}
+                        dir={meta.rtl ? 'rtl' : 'ltr'}
+                        value={draft.solution[code] ?? ''}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            solution: { ...prev.solution, [code]: e.target.value },
+                          }))
+                        }
+                        placeholder={`Explanation (${meta.short})`}
+                        aria-label={`Solution Explanation in ${meta.name}`}
+                        className={`${INPUT_BASE} resize-y ${selectedLanguages.length > 3 ? 'min-w-[210px] shrink-0' : ''}`}
+                      />
+                    );
+                  })}
                 </div>
               ) : (
                 <textarea
                   id="qb-sol"
                   rows={2}
                   maxLength={1500}
-                  value={draft.solution[activeLang]}
+                  dir={activeLangMeta.rtl ? 'rtl' : 'ltr'}
+                  value={draft.solution[activeLang] ?? ''}
                   onChange={(e) =>
                     setDraft((prev) => ({
                       ...prev,
@@ -814,29 +989,35 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
         {/* Right: Sticky Live Student Preview + Saved Bank */}
         <aside className="lg:col-span-5 space-y-5 lg:sticky lg:top-20">
           <div className="bg-white border border-[#DFE3EA] rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#EEF1F5]">
-              <div>
-                <h2 className="font-display text-sm font-bold text-[#142033]">
-                  Live Student Preview
-                </h2>
-                <p className="text-[11px] text-[#64748B]">
-                  {draft.subject} · {draft.topic.trim() || 'Topic'} · +{draft.positiveMarks} / −{draft.negativeMarks}
-                </p>
+            <div className="space-y-2.5 pb-3 border-b border-[#EEF1F5]">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-sm font-bold text-[#142033]">
+                    Live Student Preview
+                  </h2>
+                  <p className="text-[11px] text-[#64748B]">
+                    {draft.subject} · {draft.topic.trim() || 'Topic'} · +{draft.positiveMarks} / −{draft.negativeMarks}
+                  </p>
+                </div>
+                {selectedLanguages.length <= 3 && (
+                  <ScrollableLanguageTabs
+                    languages={selectedLanguages}
+                    activeCode={previewLang}
+                    onSelect={setPreviewLang}
+                    compact
+                    ariaLabel="Preview language"
+                  />
+                )}
               </div>
-              <div className="inline-flex items-center gap-0.5 p-0.5 bg-[#EEF1F5] rounded-lg">
-                {(['en', 'hi', 'ta'] as Language[]).map((lang) => (
-                  <button
-                    key={lang}
-                    type="button"
-                    onClick={() => setPreviewLang(lang)}
-                    className={`px-2 py-1 text-[11px] font-semibold rounded-md cursor-pointer ${
-                      previewLang === lang ? 'bg-white text-[#142033] shadow-xs' : 'text-[#526075]'
-                    }`}
-                  >
-                    {lang.toUpperCase()}
-                  </button>
-                ))}
-              </div>
+              {selectedLanguages.length > 3 && (
+                <ScrollableLanguageTabs
+                  languages={selectedLanguages}
+                  activeCode={previewLang}
+                  onSelect={setPreviewLang}
+                  compact
+                  ariaLabel="Preview language"
+                />
+              )}
             </div>
 
             <div className="space-y-3 text-sm text-[#142033] leading-relaxed">
@@ -1002,11 +1183,13 @@ export const QuestionBuilderView: React.FC<QuestionBuilderViewProps> = ({
               <ul className="divide-y divide-[#EEF1F5] max-h-[380px] overflow-y-auto pr-1">
                 {customQuestions.map((rec) => {
                   const enText = rec.question.text.en.trim();
-                  const langs = getFilledLanguages({
-                    en: enText,
-                    hi: rec.question.text.hi.trim() !== enText ? rec.question.text.hi : '',
-                    ta: rec.question.text.ta.trim() !== enText ? rec.question.text.ta : '',
-                  });
+                  const filteredMap: Record<string, string> = { en: enText };
+                  for (const [code, val] of Object.entries(rec.question.text)) {
+                    if (code === 'en') continue;
+                    const trimmed = (val ?? '').trim();
+                    if (trimmed && trimmed !== enText) filteredMap[code] = trimmed;
+                  }
+                  const langs = getFilledLanguages(filteredMap);
                   return (
                     <li key={rec.questionId} className="py-3 space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-[11px] text-[#64748B]">

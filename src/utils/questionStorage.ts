@@ -14,6 +14,7 @@ import {
 import { auth, db } from '../firebase';
 import type { DiagramSpec, Question } from '../types/exam';
 import { OperationType, handleFirestoreError } from './firestoreErrors';
+import { SUPPORTED_LANGUAGE_CODES } from './languages';
 import type { CustomQuestionRecord } from './questionBuilder';
 
 const STORAGE_KEY = 'parikshabench_custom_questions_v1';
@@ -69,6 +70,22 @@ export function deleteLocalCustomQuestion(questionId: string): void {
   }
 }
 
+function clampLocalizedMap(
+  input: Record<string, string | undefined>,
+  maxLen: number,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const code of SUPPORTED_LANGUAGE_CODES) {
+    const val = input[code];
+    if (code === 'en' || code === 'hi' || code === 'ta') {
+      out[code] = (val ?? '').slice(0, maxLen);
+    } else if (typeof val === 'string' && val.trim().length > 0) {
+      out[code] = val.slice(0, maxLen);
+    }
+  }
+  return out;
+}
+
 function toFirestorePayload(record: CustomQuestionRecord, userId: string) {
   const q = record.question;
   const diagramMap = q.diagram
@@ -84,29 +101,17 @@ function toFirestorePayload(record: CustomQuestionRecord, userId: string) {
     type: q.type,
     positiveMarks: Math.max(1, Math.min(20, Number(q.positiveMarks) || 4)),
     negativeMarks: Math.max(0, Math.min(10, Number(q.negativeMarks) || 0)),
-    text: {
-      en: q.text.en.slice(0, 1500),
-      hi: q.text.hi.slice(0, 1500),
-      ta: q.text.ta.slice(0, 1500),
-    },
+    text: clampLocalizedMap(q.text, 1500),
     options:
       q.type === 'MCQ' && q.options
         ? q.options.slice(0, 4).map((o) => ({
             id: o.id,
-            text: {
-              en: o.text.en.slice(0, 500),
-              hi: o.text.hi.slice(0, 500),
-              ta: o.text.ta.slice(0, 500),
-            },
+            text: clampLocalizedMap(o.text, 500),
           }))
         : [],
     correctAnswer: q.correctAnswer.slice(0, 40),
     numericTolerance: Math.max(0, Math.min(100, Number(q.numericTolerance ?? 0.01))),
-    solution: {
-      en: q.solution.en.slice(0, 1500),
-      hi: q.solution.hi.slice(0, 1500),
-      ta: q.solution.ta.slice(0, 1500),
-    },
+    solution: clampLocalizedMap(q.solution, 1500),
     hasDiagram: Boolean(q.diagram),
     diagram: diagramMap,
   };

@@ -69,25 +69,39 @@ export function emptyLocalized(): LocalizedText {
   return { en: '', hi: '', ta: '' };
 }
 
-export function resolveLocalizedText(input: Partial<LocalizedText>): LocalizedText {
+export function resolveLocalizedText(input: Partial<Record<string, string>>): LocalizedText {
   const en = (input.en ?? '').trim();
-  const hi = (input.hi ?? '').trim() || en;
-  const ta = (input.ta ?? '').trim() || en;
-  return { en, hi, ta };
+  const out: Record<string, string> = {
+    en,
+    hi: (input.hi ?? '').trim() || en,
+    ta: (input.ta ?? '').trim() || en,
+  };
+  for (const [k, v] of Object.entries(input)) {
+    if (k === 'en' || k === 'hi' || k === 'ta') continue;
+    const trimmed = (v ?? '').trim();
+    if (trimmed) {
+      out[k] = trimmed;
+    }
+  }
+  return out as LocalizedText;
 }
 
-export function copyEnglishToLanguage(text: LocalizedText, target: Exclude<Language, 'en'>): LocalizedText {
+export function copyEnglishToLanguage(text: LocalizedText, target: string): LocalizedText {
   return {
     ...text,
     [target]: text.en,
-  };
+  } as LocalizedText;
 }
 
-export function getFilledLanguages(text: LocalizedText): Language[] {
-  const langs: Language[] = [];
-  if (text.en.trim()) langs.push('en');
-  if (text.hi.trim()) langs.push('hi');
-  if (text.ta.trim()) langs.push('ta');
+export function getFilledLanguages(text: Record<string, string | undefined>): string[] {
+  const langs: string[] = [];
+  if ((text.en ?? '').trim()) langs.push('en');
+  if ((text.hi ?? '').trim()) langs.push('hi');
+  if ((text.ta ?? '').trim()) langs.push('ta');
+  for (const [k, v] of Object.entries(text)) {
+    if (k === 'en' || k === 'hi' || k === 'ta') continue;
+    if ((v ?? '').trim()) langs.push(k);
+  }
   return langs;
 }
 

@@ -32,7 +32,7 @@ export type RiskLevel = 'low' | 'moderate' | 'high';
 
 export type ReviewStatus = 'pending' | 'approved' | 'flagged' | 'invalidated';
 
-export type LocalizedText = Record<Language, string>;
+export type LocalizedText = Record<Language, string> & Record<string, string>;
 
 // -------- Generic Expression-Based SVG Diagram DSL --------
 

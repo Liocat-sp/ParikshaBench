@@ -203,11 +203,22 @@ service cloud.firestore {
     // Author-created multilingual question bank
     function isValidLocalizedMap(m) {
       return m is map &&
-        m.keys().hasAll(['en', 'hi', 'ta']) &&
-        m.keys().hasOnly(['en', 'hi', 'ta']) &&
+        m.size() >= 1 &&
+        m.size() <= 12 &&
+        m.keys().hasAll(['en']) &&
+        m.keys().hasOnly(['en', 'hi', 'ta', 'te', 'mr', 'bn', 'gu', 'kn', 'ml', 'pa', 'or', 'ur']) &&
         m.en is string && m.en.size() >= 1 && m.en.size() <= 1500 &&
-        m.hi is string && m.hi.size() <= 1500 &&
-        m.ta is string && m.ta.size() <= 1500;
+        (!('hi' in m) || (m.hi is string && m.hi.size() <= 1500)) &&
+        (!('ta' in m) || (m.ta is string && m.ta.size() <= 1500)) &&
+        (!('te' in m) || (m.te is string && m.te.size() <= 1500)) &&
+        (!('mr' in m) || (m.mr is string && m.mr.size() <= 1500)) &&
+        (!('bn' in m) || (m.bn is string && m.bn.size() <= 1500)) &&
+        (!('gu' in m) || (m.gu is string && m.gu.size() <= 1500)) &&
+        (!('kn' in m) || (m.kn is string && m.kn.size() <= 1500)) &&
+        (!('ml' in m) || (m.ml is string && m.ml.size() <= 1500)) &&
+        (!('pa' in m) || (m.pa is string && m.pa.size() <= 1500)) &&
+        (!('or' in m) || (m.or is string && m.or.size() <= 1500)) &&
+        (!('ur' in m) || (m.ur is string && m.ur.size() <= 1500));
     }
 
     function isValidCustomQuestion(data) {
