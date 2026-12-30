@@ -38,6 +38,7 @@ import { ProctoringDashboard } from './components/ProctoringDashboard';
 import { QuestionBuilderView } from './components/QuestionBuilderView';
 import { ResultAnalyticsView } from './components/ResultAnalyticsView';
 import { TestCatalogView } from './components/TestCatalogView';
+import { EmbedTestHost } from './test-engine';
 
 type AppRoute = 'catalog' | 'builder' | 'instructions' | 'exam' | 'results' | 'proctoring' | 'lab';
 
@@ -548,6 +549,18 @@ function AppShell() {
 }
 
 export default function App() {
+  const isEmbedMode =
+    typeof window !== 'undefined' &&
+    ['1', 'true'].includes(new URLSearchParams(window.location.search).get('embed') ?? '');
+
+  if (isEmbedMode) {
+    return (
+      <ErrorBoundary>
+        <EmbedTestHost />
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <AppShell />
